@@ -24,6 +24,11 @@ from vllm_metal.attention.runtime.families.granite import (
     GRANITE_MODEL_TYPES,
     build_granite_hybrid_plan,
 )
+from vllm_metal.attention.runtime.families.nemochonk import (
+    NEMOCHONK_FAMILY,
+    NEMOCHONK_MODEL_TYPES,
+    build_nemochonk_hybrid_plan,
+)
 from vllm_metal.attention.runtime.families.nemotron_h import (
     NEMOTRON_H_FAMILY,
     NEMOTRON_H_MODEL_TYPES,
@@ -63,6 +68,11 @@ _STATE_FAMILY_PLAN_BUILDERS = (
         model_types=GDN_MODEL_TYPES,
         family=GDN_FAMILY,
         build=build_gdn_hybrid_plan,
+    ),
+    StateFamilyPlanBuilder(
+        model_types=NEMOCHONK_MODEL_TYPES,
+        family=NEMOCHONK_FAMILY,
+        build=build_nemochonk_hybrid_plan,
     ),
     StateFamilyPlanBuilder(
         model_types=NEMOTRON_H_MODEL_TYPES,

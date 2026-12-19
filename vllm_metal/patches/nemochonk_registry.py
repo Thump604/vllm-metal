@@ -4,6 +4,8 @@ import torch
 from vllm.model_executor.layers.mamba.mamba_utils import MambaStateCopyFuncCalculator
 from vllm.model_executor.models.llama import LlamaForCausalLM
 
+from vllm_metal.patches.nemochonk_config import nemochonk_state_shapes
+
 
 class NemoChonkForCausalLM(LlamaForCausalLM):
     """Expose NemoChonk scheduler metadata; MLX-LM executes the model."""
@@ -17,16 +19,7 @@ class NemoChonkForCausalLM(LlamaForCausalLM):
     @classmethod
     def get_mamba_state_shape_from_config(cls, vllm_config):
         config = vllm_config.model_config.hf_text_config
-        gdp = config.gdp
-        heads = gdp.get("n_qk_heads", 24)
-        key_dim = gdp.get("qk_head_dim", 128)
-        value_dim = gdp.get("v_head_dim", 64)
-        reflections = gdp.get("num_householder", 3)
-        conv_dim = heads * (key_dim + reflections * (key_dim + value_dim))
-        return (
-            (gdp.get("conv_kernel_size", 4) - 1, conv_dim),
-            (heads, value_dim, key_dim),
-        )
+        return nemochonk_state_shapes(config.gdp)
 
     @classmethod
     def get_mamba_state_dtype_from_config(cls, vllm_config):

@@ -1623,7 +1623,15 @@ class MetalModelRunner:
                 )
 
             # ---- forward (lazy graph + async submit) ----
-            offset_caches = [OffsetCache(0, index=i) for i in range(self.num_layers)]
+            offset_caches = (
+                runtime.packed_model_caches()
+                if isinstance(runtime, HybridPagedAttentionRuntime)
+                else None
+            )
+            if offset_caches is None:
+                offset_caches = [
+                    OffsetCache(0, index=i) for i in range(self.num_layers)
+                ]
             # On a pipeline-eligible step with a pending deferred sample, the
             # decode inputs are the previous step's lazy tokens (device
             # gather) — the host list still ends in placeholders there.

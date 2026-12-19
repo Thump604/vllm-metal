@@ -315,6 +315,7 @@ class TestModelMetadataCompat:
             "num_hidden_layers": 5,
             "vocab_size": 256,
             "max_position_embeddings": 8192,
+            "quantization": {"bits": 4, "group_size": 32, "mode": "mxfp4"},
             "quantization_config": {"bits": 4, "group_size": 32, "mode": "mxfp4"},
             "hybrid_layer_pattern": "M-M*E",
             "gdp": {
@@ -331,6 +332,7 @@ class TestModelMetadataCompat:
 
         loaded = get_config(str(tmp_path), trust_remote_code=False)
         assert loaded.model_type == "nemochonk"
+        assert loaded.dtype == torch.bfloat16
         assert loaded.num_hidden_layers == 3
         assert loaded.layers_block_type == ["mamba", "mamba", "attention"]
         model_config = ModelConfig(

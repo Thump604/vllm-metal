@@ -35,6 +35,7 @@ from vllm_metal.attention.caches.turboquant import (
     packed_dim,
     prefill_workspace_bytes,
 )
+from vllm_metal.attention.impls.dsa import DSAAttentionSpec
 from vllm_metal.attention.impls.qsa import QSA_KERNEL_HEAD_SIZES
 from vllm_metal.attention.impls.qsa_indexer import PagedQSAIndexer
 from vllm_metal.attention.impls.turboquant_prefill import (
@@ -591,6 +592,11 @@ class ModelCachePolicy:
         )
         full = FullAttentionManager.config()
         qsa_indexer = self.paged_qsa_indexer
+        dsa_width = (
+            self._hybrid_plan().dsa_index_head_dim if self._runner.is_hybrid else None
+        )
+        if dsa_width is not None and use_turboquant:
+            raise NotImplementedError("TurboQuant is not supported for NemoChonk DSA.")
 
         def attention_config(layer_idx: int) -> KVCacheLayerConfig:
             manager = full
@@ -604,6 +610,7 @@ class ModelCachePolicy:
                 use_turboquant=use_turboquant,
                 config=config,
                 qsa_indexer=qsa_indexer,
+                dsa_index_head_dim=dsa_width,
             )
             return KVCacheLayerConfig(manager, spec)
 
@@ -662,6 +669,7 @@ class ModelCachePolicy:
         use_turboquant: bool,
         config: MetalConfig,
         qsa_indexer: QSAIndexerGeometry | None = None,
+        dsa_index_head_dim: int | None = None,
     ) -> KVCacheSpec:
         """Build the scheduler-visible spec for one attention layer."""
         if qsa_indexer is not None:
@@ -672,6 +680,14 @@ class ModelCachePolicy:
                 dtype=torch_dtype,
                 compress_ratio=qsa_indexer.compress_ratio,
                 index_head_dim=qsa_indexer.head_dim,
+            )
+        if dsa_index_head_dim is not None:
+            return DSAAttentionSpec(
+                block_size=block_size,
+                num_kv_heads=num_kv_heads,
+                head_size=head_dim,
+                dtype=torch_dtype,
+                index_head_dim=dsa_index_head_dim,
             )
         if use_turboquant:
             return _build_turboquant_attention_spec(

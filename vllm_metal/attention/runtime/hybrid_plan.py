@@ -229,6 +229,7 @@ class HybridRuntimePlan:
     family: StateFamilySpec
     state_kinds: tuple[StateKindPlan, ...]
     qsa_indexer: QSAIndexerGeometry | None = None
+    dsa_index_head_dim: int | None = None
 
     def state_kind(self, spec: StateKindSpec) -> StateKindPlan | None:
         """Return the plan for state kind ``spec``, or None when the model has none."""

@@ -20,8 +20,13 @@ from vllm_metal.attention.caches.kv_cache import MetalPagedKVCache
 from vllm_metal.attention.caches.mla_cache import MLAPagedLatentCache
 from vllm_metal.attention.caches.qsa_cache import QSAAttentionSpec, QSAIndexerCache
 from vllm_metal.attention.caches.state_cache import PagedStateCache
-from vllm_metal.attention.caches.storage import KVCacheStorage
+from vllm_metal.attention.caches.storage import CacheViews, KVCacheStorage
 from vllm_metal.attention.context import PagedAttentionContext
+from vllm_metal.attention.impls.dsa import (
+    DSAAttentionSpec,
+    DSAPagedAttentionWrapper,
+    dsa_index_views,
+)
 from vllm_metal.attention.impls.mla import (
     MLAPagedAttentionWrapper,
     is_mla_attention,
@@ -41,6 +46,13 @@ from vllm_metal.attention.runtime.hybrid_plan import (
 from vllm_metal.attention.state import AlignStateManager
 
 logger = init_logger(__name__)
+
+
+class _DSAMaskPlaceholder:
+    """DSA wrappers build causal masks from each request's logical positions."""
+
+    def make_mask(self, *args, **kwargs) -> None:
+        return None
 
 
 class HybridPagedAttentionRuntime(PagedAttentionRuntimeBase):
@@ -64,6 +76,7 @@ class HybridPagedAttentionRuntime(PagedAttentionRuntimeBase):
             )
         self._cache = None
         self._qsa: tuple[QSAIndexerCache, QSAIndexerGeometry] | None = None
+        self._dsa: CacheViews | None = None
         self._state_caches: tuple[PagedStateCache, ...] = ()
         self._state_manager: AlignStateManager | None = None
         self._scheduler_group_indices: tuple[int, ...] = ()
@@ -107,6 +120,12 @@ class HybridPagedAttentionRuntime(PagedAttentionRuntimeBase):
                 QSAIndexerCache.from_upstream(self.storage, attention_names),
                 qsa_indexer,
             )
+        if self._hybrid_plan.dsa_index_head_dim is not None:
+            if not all(isinstance(spec, DSAAttentionSpec) for spec in attention_specs):
+                raise RuntimeError(
+                    "NemoChonk DSA requires scheduler-owned indexer pages."
+                )
+            self._dsa = dsa_index_views(self.storage, attention_names)
         self._scheduler_group_indices = tuple(
             i
             for i, group in enumerate(config.kv_cache_groups)
@@ -157,6 +176,14 @@ class HybridPagedAttentionRuntime(PagedAttentionRuntimeBase):
         self._require_initialized("kv_group_block_sizes")
         return self._group_block_sizes
 
+    def packed_model_caches(self) -> list[Any] | None:
+        if self._dsa is None:
+            return None
+        return [
+            (_DSAMaskPlaceholder(), None) if role == "attention" else None
+            for role in self._hybrid_plan.layers.layer_roles
+        ]
+
     def patch_model(self, model: nn.Module) -> int:
         attention_cache = self._require_initialized("patch_model")
         layer_plan = self._hybrid_plan.layers
@@ -164,6 +191,18 @@ class HybridPagedAttentionRuntime(PagedAttentionRuntimeBase):
 
         def wrap_attention(layer_idx: int, attn: Any) -> Any:
             cache_idx = layer_plan.attention_cache_index(layer_idx)
+            if self._dsa is not None:
+                assert isinstance(attention_cache, MetalPagedKVCache)
+                if isinstance(attn, DSAPagedAttentionWrapper):
+                    attn.rebind_cache(attention_cache, self._dsa, layer=cache_idx)
+                    return attn
+                if not hasattr(attn, "indexer"):
+                    raise RuntimeError(
+                        f"Expected Nano DSA at layer {layer_idx}, got {type(attn).__name__}."
+                    )
+                return DSAPagedAttentionWrapper(
+                    attn, cache_idx, attention_cache, self._dsa
+                )
             if self._qsa is not None:
                 return self._wrap_qsa_attention(
                     layer_idx, cache_idx, attn, attention_cache, *self._qsa
