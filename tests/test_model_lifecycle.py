@@ -229,6 +229,24 @@ def _make_lifecycle(
 
 
 class TestModelLifecycle:
+    def test_nemochonk_dimensions_use_the_loaded_block_count(self):
+        lifecycle, runner = _make_lifecycle()
+        model = SimpleNamespace(
+            args=SimpleNamespace(
+                **(
+                    _TEXT_MODEL_ARGS
+                    | {"model_type": "nemochonk", "num_hidden_layers": 5}
+                )
+            ),
+            layers=[object(), object(), object()],
+        )
+
+        args = lifecycle._extract_model_args(model, is_vlm=False)
+        lifecycle._install_runner_attention_dims(args)
+
+        assert runner.num_layers == 3
+        assert model.args.num_hidden_layers == 5
+
     def test_cache_dimensions_come_from_nested_language_config(self):
         lifecycle, _ = _make_lifecycle()
         model = SimpleNamespace(

@@ -55,6 +55,7 @@ def register_model_compat() -> None:
     )
 
     from vllm_metal.patches.nanbeige_config import NanbeigeConfig
+    from vllm_metal.patches.nemochonk_config import NemoChonkConfig
     from vllm_metal.patches.prism_hadamard_config import PrismHadamardQwen35Config
 
     # vLLM supplies the Inkling configs, but its model implementations import
@@ -73,6 +74,14 @@ def register_model_compat() -> None:
     # Without it, Nanbeige 4.2 checkpoints load only with --trust-remote-code.
     if "nanbeige" not in CONFIG_MAPPING:
         AutoConfig.register("nanbeige", NanbeigeConfig)
+
+    if "nemochonk" not in CONFIG_MAPPING:
+        AutoConfig.register("nemochonk", NemoChonkConfig)
+    if "NemoChonkForCausalLM" not in ModelRegistry.get_supported_archs():
+        ModelRegistry.register_model(
+            "NemoChonkForCausalLM",
+            "vllm_metal.patches.nemochonk_registry:NemoChonkForCausalLM",
+        )
 
     # SCAFFOLDING: remove once the pinned Transformers registers qwen4_moe.
     _register_qwen4_moe_config()

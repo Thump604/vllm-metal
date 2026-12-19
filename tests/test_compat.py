@@ -299,6 +299,55 @@ def metal_mlx_platform(monkeypatch):
 
 @pytest.mark.usefixtures("metal_mlx_platform")
 class TestModelMetadataCompat:
+    def test_nemochonk_uses_converted_checkpoint_topology(self, tmp_path, registry):
+        from types import SimpleNamespace
+
+        import torch
+        from vllm.config import ModelConfig
+        from vllm.transformers_utils.config import get_config
+
+        config = {
+            "model_type": "nemochonk",
+            "architectures": ["NemoChonkForCausalLM"],
+            "hidden_size": 128,
+            "num_attention_heads": 4,
+            "num_key_value_heads": 1,
+            "num_hidden_layers": 5,
+            "vocab_size": 256,
+            "max_position_embeddings": 8192,
+            "quantization_config": {"bits": 4, "group_size": 32, "mode": "mxfp4"},
+            "hybrid_layer_pattern": "M-M*E",
+            "gdp": {
+                "n_qk_heads": 2,
+                "n_v_heads": 2,
+                "qk_head_dim": 32,
+                "v_head_dim": 16,
+                "conv_kernel_size": 4,
+                "num_householder": 3,
+            },
+        }
+        (tmp_path / "config.json").write_text(json.dumps(config))
+        compat.register_model_compat()
+
+        loaded = get_config(str(tmp_path), trust_remote_code=False)
+        assert loaded.model_type == "nemochonk"
+        assert loaded.num_hidden_layers == 3
+        assert loaded.layers_block_type == ["mamba", "mamba", "attention"]
+        model_config = ModelConfig(
+            model=str(tmp_path), skip_tokenizer_init=True, dtype="bfloat16"
+        )
+        model_cls, _ = registry.resolve_model_cls(config["architectures"], model_config)
+        assert model_config.is_hybrid
+        runtime = SimpleNamespace(model_config=model_config)
+        assert model_cls.get_mamba_state_shape_from_config(runtime) == (
+            (3, 352),
+            (2, 16, 32),
+        )
+        assert model_cls.get_mamba_state_dtype_from_config(runtime) == (
+            torch.bfloat16,
+            torch.float32,
+        )
+
     def test_inkling_config_uses_upstream_loop_validation(self, tmp_path):
         from vllm.models.inkling2.configs import Inkling2LoopMMConfig
         from vllm.transformers_utils.config import get_config

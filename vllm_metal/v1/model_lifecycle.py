@@ -791,6 +791,8 @@ class ModelLifecycle:
         model_args = getattr(model, "args", None)
         if model_args is not None:
             model_values = self._config_to_mapping(model_args)
+            if model_values.get("model_type") == "nemochonk":
+                model_values["num_hidden_layers"] = len(model.layers)
         else:
             config = getattr(model, "config", None)
             if config is None:
