@@ -25,7 +25,12 @@ jobs:
           persist-credentials: false
       - name: Install the pinned environment
         shell: bash
-        run: ./install.sh
+        run: |
+          set -euo pipefail
+          ./install.sh
+          source scripts/lib.sh
+          ensure_uv
+          uv pip install --python .venv-vllm-metal/bin/python pytest
       - name: Measure fresh processes on the same GPU
         shell: bash
         run: |
