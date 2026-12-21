@@ -1,0 +1,44 @@
+name: DFlash startup memory probe
+on:
+  push:
+    branches: [604/bench-block-draft-startup-20261221]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    if: github.repository == 'Thump604/vllm-metal'
+    runs-on: macos-15
+    timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      VLLM_METAL_PYTHON: '3.12'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      PYTORCH_ENABLE_MPS_FALLBACK: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Install the pinned environment
+        shell: bash
+        run: ./install.sh
+      - name: Measure fresh processes on the same GPU
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='c11c48b49b985710690868979eab0dba202d9fff'
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$base"
+          fixture="$PWD/.github/bench/startup_memory.py"
+          for arm in base candidate candidate base base candidate; do
+            checkout="$PWD"
+            if [[ "$arm" == base ]]; then checkout="$RUNNER_TEMP/baseline"; fi
+            PYTHONPATH="$checkout" .venv-vllm-metal/bin/python "$fixture" "$arm" | tee -a startup-memory.jsonl
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dflash-startup-memory
+          path: startup-memory.jsonl
