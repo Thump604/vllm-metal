@@ -7,9 +7,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import mlx.core as mx
+import pytest
 
 from tests.stub_runner import make_stub_runner
 from vllm_metal.multimodal import MultiModalFeatureSpec, PlaceholderRange
+from vllm_metal.v1.spec_decode.block_draft_proposer import BlockDraftProposer
 
 
 class _ProfilingAdapter:
@@ -149,3 +151,44 @@ class TestProfileRunCacheReadings:
         expected = [adapter.hidden_states, *deepstack]
         assert len(outputs) == len(expected)
         assert all(out is exp for out, exp in zip(outputs, expected, strict=True))
+
+
+@pytest.mark.parametrize("with_block_drafter", [False, True])
+def test_runner_profiles_one_full_target_forward(monkeypatch, with_block_drafter):
+    batch_rows = 64
+    target_shapes = []
+    draft_shapes = []
+    runner = make_stub_runner(
+        scheduler_config=SimpleNamespace(
+            max_num_batched_tokens=batch_rows, max_num_seqs=1
+        ),
+        model_config=SimpleNamespace(max_model_len=batch_rows),
+        _multimodal_adapter=None,
+        _is_pooling=False,
+    )
+    monkeypatch.setattr(runner, "_uses_encoder_pooling_backend", lambda: False)
+    monkeypatch.setattr(
+        runner, "_profile_logits_indices", lambda tokens: mx.array([tokens.size - 1])
+    )
+
+    def target_forward(tokens, *, logits_indices):
+        target_shapes.append((tokens.shape, logits_indices.tolist()))
+        hidden = mx.ones((tokens.size, 4))
+        logits = hidden[logits_indices][None, ...]
+        return SimpleNamespace(logits=logits, aux_hidden_states=(hidden,))
+
+    monkeypatch.setattr(runner, "_target_forward", target_forward)
+    if with_block_drafter:
+        proposer = BlockDraftProposer.__new__(BlockDraftProposer)
+
+        def profile(features, max_num_seqs):
+            draft_shapes.append((features[0].shape, max_num_seqs))
+
+        monkeypatch.setattr(proposer, "profile", profile)
+        runner._drafter = proposer
+        runner._aux_capture = object()
+
+    runner.profile_run()
+
+    assert draft_shapes == ([((batch_rows, 4), 1)] if with_block_drafter else [])
+    assert target_shapes == [((1, batch_rows), [batch_rows - 1])]

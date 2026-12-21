@@ -1153,8 +1153,13 @@ class MetalModelRunner:
         mx.clear_cache()
         cache_before = mx.get_cache_memory()
         dummy_tokens = mx.zeros((1, warmup_len), dtype=mx.int32)
-        target_outputs = self._dummy_forward_outputs(dummy_tokens)
-        mx.eval(*target_outputs)
+        from vllm_metal.v1.spec_decode.block_draft_proposer import BlockDraftProposer
+
+        if isinstance(self._drafter, BlockDraftProposer):
+            target_outputs = []
+        else:
+            target_outputs = self._dummy_forward_outputs(dummy_tokens)
+            mx.eval(*target_outputs)
         retain_target_outputs = self._aux_capture is None
         if not retain_target_outputs:
             # DFlash profiles its captured target forward below.
